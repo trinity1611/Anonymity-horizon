@@ -1,0 +1,1031 @@
+% The Anonymity Horizon: theory, theorems, hypotheses, experiments and results.
+% Build:  tectonic main.tex        (figures from:  python -I make_figures.py)
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{caption}
+\usepackage{hyperref}
+
+\definecolor{navy}{HTML}{14213D}
+\definecolor{accent}{HTML}{C46A1B}
+\definecolor{passgreen}{HTML}{2E7D32}
+\definecolor{failred}{HTML}{B23A3A}
+\definecolor{greyish}{HTML}{6B7079}
+\definecolor{paper}{HTML}{FAF8F3}
+\hypersetup{colorlinks=true, linkcolor=navy, urlcolor=accent, citecolor=navy}
+\setlist{itemsep=2pt, topsep=4pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.25}
+\captionsetup{labelfont=bf}
+
+\theoremstyle{definition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{definition}{Definition}
+\newtheorem{hypothesis}{Hypothesis}
+\renewcommand{\thehypothesis}{H\arabic{hypothesis}}
+
+\newcommand{\PASS}{\textcolor{passgreen}{\textbf{PASS}}}
+\newcommand{\FAIL}{\textcolor{failred}{\textbf{FAIL}}}
+\newcommand{\UNINF}{\textcolor{greyish}{\textbf{UNINFORMATIVE}}}
+\newcommand{\PENDING}{\textcolor{accent}{\textbf{PENDING}}}
+\newcommand{\lean}[1]{\texttt{\small #1}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Nc}{N_{c}}
+\newcommand{\neff}{n_{\mathrm{eff}}}
+
+\newtcolorbox{plainbox}[1]{colback=paper, colframe=navy, boxrule=0.6pt, arc=2pt, left=6pt, right=6pt,
+  top=4pt, bottom=4pt, title={#1}, fonttitle=\bfseries\small, coltitle=white, colbacktitle=navy}
+\newtcolorbox{verdict}[1]{colback=white, colframe=#1, boxrule=0.9pt, arc=2pt, left=6pt, right=6pt,
+  top=3pt, bottom=3pt}
+
+\title{\textbf{The Anonymity Horizon}\\[4pt]
+\large Predicting how many speakers it takes to hide a voice\\[2pt]
+\normalsize Theory, machine-checked theorems, preregistered hypotheses, experiments and results}
+\author{Voice anonymisation research}
+\date{21 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}\normalsize
+A voice anonymiser must hide \emph{who} is speaking while keeping \emph{what} is said. We ask whether there is a
+minimum amount of speaker identity that every content-preserving anonymiser must leave behind, and what that
+minimum means for an attacker who tries to pick one speaker out of a crowd of $N$ people.
+The answer is a chain of three results. (1)~The angle $\theta$ between the speaker direction and the content
+direction of a speech representation fixes an exact \emph{privacy floor}: no anonymiser in a broad, natural class
+can leak less than $I^{*} = \tfrac12\log(1+\sigma^{2}\ell^{2}/\tau^{2})$ nats. (2)~With $n$ releases of the same
+recording, the floor becomes the spectral information $I_n = \tfrac12\sum_j\log(1+n\lambda_j)$. (3)~That
+information fixes the \emph{anonymity horizon}: the crowd size $\Nc$ beyond which identification fails, through
+the horizon equation $\log\Nc = I + c$. Results (1) and (2) and the algebra of (3) are proved in Lean~4 (54
+machine-checked theorems, no gaps). The constant $c$ is derived from a Gaussian identification model.
+Every empirical claim was tested under a preregistration written before the data were touched. On LibriSpeech and
+VCTK the calibrated horizon predicts held-out transitions with errors of 0.09--0.24 nats and correlations above
+0.95; the zero-constant derived horizon passed one of its two tests and failed the other by 0.023 nats. Two
+further tests, on a third corpus (VoxPopuli) and on real anonymised audio, are running.
+\end{abstract}
+
+\begin{plainbox}{How to read this document}
+\begin{itemize}[leftmargin=*]
+\item Sections~\ref{sec:problem}--\ref{sec:intro} explain the problem and the idea in plain words.
+\item Section~\ref{sec:defs} defines every object, each with its equation and a one-line meaning.
+\item Section~\ref{sec:theory} states the theorems. Each says what is proved, in words first and then in symbols.
+\item Section~\ref{sec:hyp} lists the hypotheses. Section~\ref{sec:method} explains how every experiment works.
+\item Section~\ref{sec:exp} reports each experiment: which hypothesis it tested, the locked pass rule, the result,
+  a plot, and the verdict. Section~\ref{sec:scoreboard} collects all verdicts in one table.
+\item Appendix~\ref{app:theorems} lists all 54 Lean theorems with a description of each.
+\end{itemize}
+\textbf{Units.} Information is measured in \emph{nats} (natural logarithm). $\log$ always means $\ln$.
+\end{plainbox}
+
+\tableofcontents
+\newpage
+
+%=====================================================================================================================
+\section{Problem statement}\label{sec:problem}
+
+A speech recording carries two kinds of information at once:
+\begin{itemize}
+\item \textbf{the speaker} $S$: \emph{who} is speaking. This is the secret to protect;
+\item \textbf{the content} $U$: \emph{what} is said. This is the utility to keep.
+\end{itemize}
+A \textbf{voice anonymiser} is a mechanism $T$ that turns a recording $X$ into an output $Y$. It should make $S$
+hard to recover while keeping $U$ intelligible. An \textbf{attacker} sees $Y$ (possibly several outputs of the same
+recording) and tries to decide which of $N$ known candidate speakers produced it.
+
+\begin{plainbox}{The question}
+\begin{enumerate}[leftmargin=*]
+\item Is there a \textbf{minimum amount of speaker identity} that every content-preserving anonymiser must leak?
+\item If so, \textbf{how many candidates} $N$ must an attacker face before identification fails, after the best
+  possible anonymisation and after $n$ released recordings?
+\end{enumerate}
+\end{plainbox}
+
+Existing anonymisers never reach perfect privacy without damaging content. The question is whether this is a
+weakness of today's systems or a fundamental limit. This document answers it with a theory that predicts the limit
+from the geometry of the representation, and then tests the prediction on real speech.
+
+%=====================================================================================================================
+\section{Introduction}\label{sec:intro}
+
+\subsection{The idea in one picture}
+
+Think of the speech representation as a vector space. The speaker information lies along a direction $a$, and the
+content along a direction $b$ (Figure~\ref{fig:picture}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=1.25, >=stealth]
+  \draw[->, very thick, navy] (0,0) -- (3.2,0) node[right] {content direction $b$};
+  \draw[->, very thick, accent] (0,0) -- (2.05,2.05) node[above right] {speaker direction $a$};
+  \draw[dashed, greyish] (2.05,2.05) -- (2.05,0);
+  \draw[very thick, failred] (0,-0.08) -- (2.05,-0.08);
+  \node[failred, below] at (1.02,-0.1) {$\kappa=\cos\theta$};
+  \draw (0.75,0) arc (0:45:0.75);
+  \node at (0.95,0.38) {$\theta$};
+\end{tikzpicture}
+\caption{The coupling. The part of the speaker direction that lies along the content direction has length
+$\kappa=\cos\theta$. It cannot be removed without changing content.}
+\label{fig:picture}
+\end{figure}
+
+\begin{itemize}
+\item If $a \perp b$ ($\theta = 90^{\circ}$), the anonymiser can delete the speaker direction and keep content
+  perfectly: privacy is free.
+\item If they overlap, the part of $a$ that lies along $b$, of length $\kappa = \cos\theta$, cannot be removed
+  without changing content. Some identity must leak.
+\end{itemize}
+The whole theory is about what this one number forces.
+
+\subsection{The chain of results}
+
+\begin{center}
+\begin{tikzpicture}[node distance=1.5cm, box/.style={draw=navy, thick, rounded corners, fill=paper,
+  align=center, minimum height=1.1cm, text width=3.3cm}]
+  \node[box] (g) {\textbf{Geometry}\\angles $\theta_j$ between speaker and content};
+  \node[box, right=of g] (i) {\textbf{Minimum information}\\$I_n=\tfrac12\sum_j\log(1+n\lambda_j)$};
+  \node[box, right=of i] (h) {\textbf{Anonymity horizon}\\$\log\Nc = I_n + c$};
+  \draw[->, thick, accent] (g) -- node[above, font=\footnotesize]{proved} (i);
+  \draw[->, thick, accent] (i) -- node[above, font=\footnotesize]{derived} (h);
+\end{tikzpicture}
+\end{center}
+
+\begin{enumerate}
+\item \textbf{The floor} (proved). The angles fix the smallest amount of speaker information that any anonymiser in
+  the class must leave behind.
+\item \textbf{Releases} (proved). After $n$ releases the floor is exactly a spectral information $I_n$.
+\item \textbf{The horizon} (derived and tested). That information fixes the crowd size $\Nc$ at which
+  identification collapses: $\log\Nc = I_n + c$.
+\end{enumerate}
+
+\subsection{Contributions}
+\begin{itemize}
+\item An exact, closed-form privacy floor for every smooth, non-amplifying, content-preserving anonymiser, and the
+  linear mechanism that attains it (Theorem~\ref{thm:floor}).
+\item Its extension to $n$ releases and its identity with a spectral information (Theorems~\ref{thm:releases},
+  \ref{thm:unify}), the rank law (Theorem~\ref{thm:rank}) and a Fano bound on identification
+  (Theorem~\ref{thm:fano}).
+\item A proof that the non-amplifying condition is what creates the floor (Theorems~\ref{thm:contain},
+  \ref{thm:gap}).
+\item The anonymity horizon $\log\Nc = I + c$, with $c$ derived, not fitted (Section~\ref{sec:horizon}).
+\item 54 theorems machine-checked in Lean~4 with Mathlib, and a preregistered experimental programme on three
+  corpora and on real anonymised audio.
+\end{itemize}
+
+\subsection{What is proved and what is not}
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{4.2cm}X}
+\toprule
+\textbf{Status} & \textbf{Results}\\
+\midrule
+Machine-checked in Lean & the floor (one release and $n$ releases), its identity with $I_n$, monotonicity, the
+rank law, the algebra of the Fano transition, the containment criterion, the regime gap.\\
+Cited textbook facts, stated in Lean as explicit hypotheses & the Gaussian estimation bound, Stein's identity, the
+Gaussian Poincar\'e inequality, the Gaussian channel formula, Fano's inequality.\\
+Derived, not machine-checked & the horizon equation $V(N)=\E[(1-p)^{N-1}]$ and the value of $c$.\\
+Empirical & whether real attackers collapse where the horizon equation says.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+%=====================================================================================================================
+\section{Setting and definitions}\label{sec:defs}
+
+Each definition is given with its equation and a short explanation of what it means and why it is used.
+
+\begin{definition}[Representation]\label{def:rep}
+A recording is represented by a vector
+\[
+X = a\,S + b\,U,\qquad \|a\| = \|b\| = 1 .
+\]
+$a$ is the speaker direction, $b$ the content direction. In the subspace version, $A$ and $B$ are the speaker and
+content subspaces.\\
+\emph{Why:} this is the first-order (local, linear) model of any smooth representation, and the simplest one in
+which ``overlap'' has a precise meaning.
+\end{definition}
+
+\begin{definition}[Speaker variable]
+$S \sim \mathcal N(0,\sigma^{2})$, independent of the content $U$.\\
+\emph{Why:} at a fixed variance the Gaussian has the largest entropy, so it is the worst case for privacy; it also
+makes the floor exact.
+\end{definition}
+
+\begin{definition}[Coupling]\label{def:coupling}
+\[
+\kappa = \langle a, b\rangle = \cos\theta .
+\]
+For subspaces, the \emph{principal cosines} $\kappa_j = \cos\theta_j$ are the singular values of $A^{\top}B$.\\
+\emph{Why:} the angle is the only quantity unchanged by rotating the space, so any geometric law must be written
+in it.
+\end{definition}
+
+\begin{definition}[Mechanism class $\mathcal T(\delta,\tau)$]\label{def:class}
+An anonymiser is any random map $X \mapsto Y$ (linear or not) whose mean map $m(x) = \E[Y\mid X=x]$ satisfies
+\[
+\underbrace{\|Dm(x)\| \le 1}_{\text{never amplifies}},\qquad
+\underbrace{\|Dm(x)\,b - b\| \le \delta}_{\text{keeps content within }\delta},\qquad
+\underbrace{\E\operatorname{Var}(\langle b, Y\rangle \mid X) \le \tau^{2}}_{\text{noise budget}} .
+\]
+\emph{Why:} ``never amplifies'' is the stability condition of signal processing; without it the floor provably
+vanishes (Theorems~\ref{thm:contain} and~\ref{thm:gap}). $\delta$ makes ``content-preserving'' measurable, and
+$\tau^{2}$ budgets the noise, which also costs utility. Filtering, projection and formant shifting belong to the
+class; re-synthesis systems arguably do not, and that is a stated limit.
+\end{definition}
+
+\begin{definition}[Leakage]
+With $n$ releases $Y_1,\dots,Y_n$ of the same recording, each made with fresh randomness, the leakage is the
+conditional mutual information
+\[
+I(S;\,Y_1,\dots,Y_n \mid U).
+\]
+\emph{Why:} it measures the identity that leaks \emph{beyond} what the content already reveals, and it caps every
+attacker at once (through Fano's inequality).
+\end{definition}
+
+\begin{definition}[Gaussian channel value]\label{def:G}
+\[
+G(x) = \tfrac12\log\!\Bigl(1 + \frac{\sigma^{2}x^{2}}{\tau^{2}}\Bigr)\qquad(\text{Lean: } \lean{gaussLeak}).
+\]
+\emph{Meaning:} the information a Gaussian signal of variance $\sigma^{2}$ carries through a channel of gain $x$
+and noise variance $\tau^{2}$.
+\end{definition}
+
+\begin{definition}[Window constants]\label{def:window}
+For a distortion budget $\delta$, let $\varphi$ be the largest tilt it allows, and $\ell, h$ the smallest and
+largest gain from speaker to content read-out:
+\[
+\cos\varphi = 1-\delta,\qquad \ell = \cos(\theta + \varphi),\qquad h = \kappa + \sin\varphi\,\sin\theta .
+\]
+\emph{Meaning:} an anonymiser with budget $\delta$ can tilt the content direction by at most $\varphi$. Its best
+move tilts it away from the speaker, so the angle becomes $\theta+\varphi$ (cosine addition formula).
+\end{definition}
+
+\begin{definition}[Spectral information]\label{def:In}
+For eigenvalues $\lambda_1,\dots,\lambda_r \ge 0$ and $n$ releases,
+\[
+I_n(\lambda) = \tfrac12\sum_{j=1}^{r}\log(1 + n\lambda_j)\qquad(\text{Lean: } \lean{lawInfo}).
+\]
+\emph{Meaning:} the Gaussian information of $n$ noisy looks at an identity. $\lambda_j$ are between-speaker to
+within-speaker signal-to-noise ratios.
+\end{definition}
+
+\begin{definition}[Coupling spectrum]\label{def:spec}
+\[
+\lambda_j = \frac{\sigma^{2}\kappa_j^{2}}{\tau^{2}} = \frac{\sigma^{2}\cos^{2}\theta_j}{\tau^{2}}
+\qquad(\text{Lean: } \lean{couplingSpectrum}).
+\]
+\emph{Meaning:} the smallest speaker spectrum that the geometry forces on any content-preserving anonymiser.
+\end{definition}
+
+\begin{definition}[Identification success and the anonymity horizon]\label{def:horizon}
+An attacker knows $N$ candidate speakers, each enrolled from $e$ releases, and receives $n$ releases of one of
+them. $V(N)$ is the probability that the attacker names the right speaker (top-1 success).
+The \textbf{anonymity horizon} $\Nc(n)$ is the crowd size at which success falls to one half:
+\[
+V(\Nc) = \tfrac12 .
+\]
+Because enrolment is also noisy, the effective number of releases is
+\[
+\neff = \frac{n\,e}{n + e}\qquad(e = 20 \text{ in every experiment}).
+\]
+\emph{Meaning:} below the horizon an attacker usually identifies the speaker; beyond it, the speaker is hidden in
+the crowd.
+\end{definition}
+
+\begin{definition}[Estimator information, used inside the proofs]
+For a linear attacker whose estimate has covariance $C$ with $S$ and variance $V$,
+\[
+\operatorname{estInfo}(\sigma^{2}, C, V) = \tfrac12\log\frac{\sigma^{2}}{\sigma^{2} - C^{2}/V} .
+\]
+\emph{Meaning:} the information certified by the best linear estimate of the speaker; its error is
+$\sigma^{2} - C^{2}/V$.
+\end{definition}
+
+%=====================================================================================================================
+\section{Theory: the theorems}\label{sec:theory}
+
+All theorems below are machine-checked in Lean~4 (Appendix~\ref{app:theorems} gives every Lean name). Each one is
+stated first in words.
+
+\subsection{The privacy floor}
+
+\begin{theorem}[Privacy floor, one release]\label{thm:floor}
+\emph{In words: no anonymiser in the class can leak less than the Gaussian channel value at gain $\ell$, and a
+tilted projection plus noise leaks exactly that.}\\
+Let $T\in\mathcal T(\delta,\tau)$ and $\kappa = \cos\theta > 0$. Then:
+\begin{enumerate}[label=(\alph*)]
+\item \textbf{No distortion} ($\delta = 0$): $I(S;Y\mid U) \ge G(\kappa)$, with equality for the projection onto
+  the content direction plus noise.
+\item \textbf{Any distortion} (the sandwich bound):
+  \[
+  I(S;Y\mid U) \;\ge\; \tfrac12\log\frac{\sigma^{2}h^{2}+\tau^{2}}{\sigma^{2}(h^{2}-\ell^{2})+\tau^{2}} .
+  \]
+\item \textbf{Exact regime:} if $2\tau^{2} \ge \sigma^{2}\ell(h-\ell)$, then $I(S;Y\mid U) \ge G(\ell)$, and the
+  bound is attained.
+\item \textbf{All noise levels:} if $h(h^{2}-\ell^{2}) \le 4\ell^{3}$ (small $\delta$), then
+  $I(S;Y\mid U) \ge G(\ell)$ for every $\tau$.
+\item \textbf{Subspaces} ($\delta=0$): $I(S;Y\mid U) \ge \sum_j G(\kappa_j)$, attained by projection onto $B$.
+\end{enumerate}
+In short, wherever it is exact,
+\[
+\boxed{\;I^{*} = \tfrac12\log\Bigl(1 + \frac{\sigma^{2}\ell^{2}}{\tau^{2}}\Bigr),\qquad
+\ell = \cos(\theta+\varphi),\quad \cos\varphi = 1-\delta .\;}
+\]
+\end{theorem}
+
+\textbf{Worked example.} $\theta = 45^{\circ}$, $\delta = 0.01$, $\sigma = 1$, $\tau = 0.5$ gives
+$\ell \approx 0.600$ and a floor of about $0.45$ nats. No anonymiser in the class can do better.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/floor.pdf}
+\caption{The floor ($\sigma = 1$, $\tau = 0.5$). Left: one release, against the angle $\theta$; a larger distortion
+budget $\delta$ lowers the floor slightly. Right: $\delta = 0$, against the number of releases $n$; the floor grows
+like $\tfrac12\log n$.}
+\label{fig:floor}
+\end{figure}
+
+\paragraph{How the floor is proved.} Eight steps, from a slope bound to an exact frontier:
+\begin{enumerate}
+\item \textbf{Slope window:} $\langle Dm\,a, b\rangle \in [\ell, h]$, from Cauchy--Schwarz and $\|Dm\|\le 1$.
+\item \textbf{Mean value theorem:} the slope bound becomes a bound on how far the output moves.
+\item \textbf{Moments:} the output's covariance with $S$ is at least $\ell\sigma^{2}$; its variance is at most
+  $h^{2}\sigma^{2}+\tau^{2}$. No Gaussian assumption is needed here.
+\item \textbf{Linear estimator:} the best linear attacker has error $\sigma^{2} - C^{2}/V$.
+\item \textbf{Estimation bound} (cited): small estimation error forces large information.
+\item \textbf{Sandwich:} steps 3--5 give bound (b); it is exact at $\delta = 0$.
+\item \textbf{Exact regime:} Stein's identity and the Gaussian Poincar\'e inequality (cited) tighten (b) to
+  $G(\ell)$ when $2\tau^{2}\ge\sigma^{2}\ell(h-\ell)$.
+\item \textbf{Achiever:} the tilted projection meets the bound, so the best anonymiser is linear.
+\end{enumerate}
+
+\subsection{Repeated releases and the spectral information}
+
+\begin{theorem}[$n$ releases]\label{thm:releases}
+\emph{In words: averaging $n$ releases divides the noise by $n$; every step of the floor's proof then goes through
+with $\tau^{2}$ replaced by $\tau^{2}/n$.}\\
+If the content noises $W_1,\dots,W_n$ of the releases are pairwise uncorrelated with $\E W_i^{2} \le \tau^{2}$,
+then their average satisfies $\E\overline W^{2} \le \tau^{2}/n$, and every part of Theorem~\ref{thm:floor} holds
+with $\tau^{2}/n$. In particular, for subspaces and $\delta = 0$,
+\[
+I(S;Y_1,\dots,Y_n\mid U) \;\ge\; I_n^{*} = \sum_j \tfrac12\log\Bigl(1 + n\,\frac{\sigma^{2}\cos^{2}\theta_j}{\tau^{2}}\Bigr),
+\]
+attained by the projection with fresh noise on each release. For $\delta>0$ the exact regime needs
+$2\tau^{2}/n \ge \sigma^{2}\ell(h-\ell)$, which is stricter as $n$ grows.
+\end{theorem}
+
+\begin{theorem}[The floor is a spectral information]\label{thm:unify}
+\emph{In words: the $n$-release floor is exactly the spectral information of the coupling spectrum, so every
+content-preserving anonymiser leaks at least $I_n$ of it.}
+\[
+\sum_j \tfrac12\log\Bigl(1 + \frac{n\sigma^{2}\kappa_j^{2}}{\tau^{2}}\Bigr) = I_n(\lambda),\qquad
+\lambda_j = \frac{\sigma^{2}\cos^{2}\theta_j}{\tau^{2}},
+\]
+and every $T \in \mathcal T(0,\tau)$ leaks at least $I_n(\lambda)$.
+\end{theorem}
+
+\begin{theorem}[Monotonicity]
+$I_n(\lambda)$ never decreases when $n$ grows, when any $\lambda_j$ grows, or when the coupling $|\kappa_j|$ grows.
+It is always $\ge 0$.
+\end{theorem}
+
+\begin{theorem}[Rank law]\label{thm:rank}
+\emph{In words: information grows like $(r/2)\log n$, where $r$ is the number of speaker directions coupled to
+content.} For $n\ge 1$ and $\lambda_1,\dots,\lambda_r > 0$,
+\[
+\frac r2\log n + \tfrac12\sum_j\log\lambda_j \;\le\; I_n(\lambda) \;\le\; \frac r2\log n + \tfrac12\sum_j\log(1+\lambda_j).
+\]
+\end{theorem}
+
+\subsection{From information to identification}
+
+\begin{theorem}[Fano transition]\label{thm:fano}
+\emph{In words: an attacker with $I$ nats cannot reliably pick one of $N$ candidates once $\log N$ is much larger
+than $I$.} If Fano's inequality holds in the form $P(\text{correct}) \le (I + \log 2)/\log N$ (cited), then
+\[
+N \;\ge\; \exp\!\Bigl(\frac{I + \log 2}{\varepsilon}\Bigr)\quad\Longrightarrow\quad P(\text{correct}) \le \varepsilon .
+\]
+For the optimal anonymiser this holds with $I = I_n(\mathrm{coupling\ spectrum})$.
+\end{theorem}
+
+This bound is one-sided: it caps the attacker but does not say where success falls to one half. Where it falls is
+the anonymity horizon, treated in Section~\ref{sec:horizon}.
+
+\subsection{Why the class matters: the boundary case}
+
+\begin{theorem}[Containment]\label{thm:contain}
+\emph{In words: if amplification is allowed, only full inclusion of content inside identity matters.} Among
+unrestricted linear maps, some map removes every identity direction yet keeps some content if and only if the
+content subspace is not contained in the identity subspace $P$.
+\end{theorem}
+
+\begin{theorem}[Regime gap]\label{thm:gap}
+\emph{In words: for the same geometry, forbidding amplification turns ``partial overlap costs nothing'' into ``the
+angle decides''.} If $b \notin P$, some unrestricted linear map achieves zero leakage, yet every map with
+$\|M\|\le 1$ and $Mb = b$ leaks at least $|\langle a, b\rangle|$ of the speaker direction.
+\end{theorem}
+
+An amplifying ``decoder'' can cancel the speaker exactly, but it blows up noise and is unstable. The non-amplifying
+condition is therefore a modelling choice motivated by stability, and without it the floor provably vanishes.
+
+\subsection{The anonymity horizon}\label{sec:horizon}
+
+The theorems give the information $I$. The horizon asks at which crowd size $N$ that information stops being
+enough. We work in the attacker's whitened eigenbasis, where the spectrum is $\lambda_1,\dots,\lambda_r$.
+
+\paragraph{The identification model.} A candidate's true voice is $\mu \sim \mathcal N(0,\Lambda)$ with
+$\Lambda = \operatorname{diag}(\lambda)$, and every release adds noise $\mathcal N(0, I)$. The enrolment centroid
+is $c_s = \mu_s + \zeta_s/\sqrt e$ and the test vector is $t = \mu_{\text{target}} + \xi/\sqrt n$. The attacker
+picks the nearest centroid.
+\begin{itemize}
+\item The target's distance is $D = \|\xi/\sqrt n - \zeta/\sqrt e\|^{2}$.
+\item A wrong candidate's centroid is $c' \sim \mathcal N(0, \Lambda + I/e)$, independent of $(t, D)$.
+\item The chance that this impostor looks closer than the target is $p(t, D) = P(\|t - c'\|^{2} < D \mid t, D)$.
+\end{itemize}
+The attacker wins only if none of the $N-1$ impostors beats the target. Since the impostors are independent given
+$(t, D)$,
+
+\begin{plainbox}{The horizon equation (derived under the Gaussian model)}
+\[
+V(N) = \E\bigl[(1 - p(t,D))^{N-1}\bigr],\qquad V(\Nc) = \tfrac12,\qquad
+I = \tfrac12\sum_j\log(1+\neff\lambda_j).
+\]
+\end{plainbox}
+
+\paragraph{Why $\log\Nc \approx I + c$.} If $p$ were a constant $\tilde p$, then $(1-\tilde p)^{\Nc-1} = \tfrac12$
+gives $\Nc \approx \ln 2/\tilde p$, so
+\[
+\log\Nc \;\approx\; I + \underbrace{\log\ln 2}_{\text{the 50\,\% threshold}}
++ \underbrace{(-\log\tilde p - I)}_{\text{one impostor rarely wins}}
++ \underbrace{\text{remainder}}_{\text{spread of } p} .
+\]
+On LibriSpeech (WavLM) the three terms are $-0.37$, $+0.90$ and $+0.17$, so the derived constant is
+$c \approx 0.71$ with no fitted parameter. The value observed in the first experiment was $c = 0.82$.
+
+\paragraph{Two forms of the horizon, both tested.}
+\begin{itemize}
+\item \textbf{Calibrated horizon:} $\log\Nc = I + c$, with $c = 0.8206$ fixed once on LibriSpeech development
+  speakers and never refitted.
+\item \textbf{Derived horizon:} $\log\Nc$ solves $V(N) = \tfrac12$ from the horizon equation, with zero fitted
+  constants.
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.72\linewidth]{figures/horizon_curves.pdf}
+\caption{What the horizon looks like in data (experiment C1, held-out speakers). Each curve is the attacker's
+success against the crowd size. The horizon is where a curve crosses one half. More releases $n$ move the horizon
+to larger crowds, as Theorem~\ref{thm:releases} predicts.}
+\label{fig:curves}
+\end{figure}
+
+%=====================================================================================================================
+\section{Hypotheses}\label{sec:hyp}
+
+The theorems are proved. The hypotheses below are the parts that depend on real speech and real attackers, so they
+were tested.
+
+\begin{hypothesis}[Zero-constant horizon]\label{h:zero}
+The horizon sits at $\log\Nc = I$, with $I$ computed from development speakers' geometry alone.
+\end{hypothesis}
+
+\begin{hypothesis}[Calibrated horizon transfers]\label{h:calib}
+$\log\Nc = I + c$, with one constant $c$ fixed in advance, predicts the horizon of new speakers, new recording
+conditions and new corpora.
+\end{hypothesis}
+
+\begin{hypothesis}[Derived horizon]\label{h:derived}
+The horizon equation, with zero fitted constants, predicts the observed horizon about as well as the calibrated
+rule.
+\end{hypothesis}
+
+\begin{hypothesis}[The floor holds for nonlinear anonymisers]\label{h:nonlin}
+No nonlinear anonymiser in the class, even one trained to hide speakers, pushes the horizon below the floor.
+\end{hypothesis}
+
+\begin{hypothesis}[The horizon holds on audio]\label{h:audio}
+The predictions hold when the anonymised representation is turned back into audio and attacked by a neural
+speaker-verification network.
+\end{hypothesis}
+
+\begin{table}[h]
+\centering
+\begin{tabularx}{\linewidth}{lXl}
+\toprule
+\textbf{Hypothesis} & \textbf{Tested by} & \textbf{Outcome}\\
+\midrule
+\ref{h:zero} zero-constant horizon & C1 (primary) & \FAIL\\
+\ref{h:calib} calibrated horizon & C2 (new speakers), VCTK V-P1 (new corpus), VoxPopuli X-P1 & \PASS, \PASS, \PENDING\\
+\ref{h:derived} derived horizon & C3, VCTK V-P2, VoxPopuli X-P2 & \PASS, \FAIL\ (by 0.023), \PENDING\\
+\ref{h:nonlin} nonlinear anonymisers & C4, C4b & \UNINF, \UNINF\\
+\ref{h:audio} audio & A1 (derived rule primary, calibrated secondary) & \PENDING\\
+\bottomrule
+\end{tabularx}
+\caption{Which experiment tested which hypothesis, and the preregistered outcome.}
+\label{tab:hyp}
+\end{table}
+
+%=====================================================================================================================
+\section{How every experiment works}\label{sec:method}
+
+\subsection{Preregistration}
+Every experiment followed four steps, in this order:
+\begin{enumerate}
+\item \textbf{Write the hypothesis down first}, for example ``collapse at $\log\Nc = I$''.
+\item \textbf{Fix the data and the method}: development and held-out speakers, attack, baselines, statistics.
+\item \textbf{Fix the pass rule}, with exact thresholds, for example ``error $\le 0.30$ nats and beats both
+  baselines''.
+\item \textbf{Fingerprint the document} (its MD5 checksum is printed in the cluster job log), then run.
+\end{enumerate}
+A test that misses its locked rule is reported as \FAIL\ exactly as written: no loosened threshold, no new metric,
+no dropped cells. Any explanation offered afterwards is labelled \emph{post hoc}. This is why the passes are
+believable: each was a prediction that could have failed.
+
+\subsection{The pipeline}
+\begin{enumerate}
+\item \textbf{Features.} WavLM Base+ layer~6 (primary) and 80-band log-mel (secondary), on 20\,ms frames. Content
+  labels: greedy character outputs of wav2vec2-base-960h.
+\item \textbf{Geometry, from development speakers only.} Frames are whitened (shrinkage 0.1). The content subspace
+  $B_k$ is spanned by the top-$k$ character discriminant directions, $k \in \{4, 8, 16, 24\}$. An utterance is the
+  mean of its whitened frames, $z$.
+\item \textbf{Anonymiser.} The theory's optimal mechanism: projection onto content plus fresh noise on each
+  release, $M_{k}(z) = B_k^{\top}z + \varepsilon$, $\varepsilon\sim\mathcal N(0,\tau^{2}I_k)$,
+  $\tau^{2} = c'\,\bar w_k$ with $c' \in \{0, 0.25, 1, 4\}$ ($\bar w_k$ is the mean within-speaker variance).
+\item \textbf{Prediction.} A one-way MANOVA on development speakers gives the between- and within-speaker
+  covariances $\Sigma_B$, $\Sigma_W$; $\lambda$ are the generalised eigenvalues of
+  $(\Sigma_B, \Sigma_W + \tau^{2}I)$; then $I = \tfrac12\sum_j\log(1+\neff\lambda_j)$.
+\item \textbf{Attack, on held-out speakers.} A Mahalanobis nearest-centroid classifier (Bayes-optimal under the
+  equal-covariance Gaussian model). Enrolment from 20 releases, test from $n\in\{1,2,4,8\}$ releases,
+  $N \in \{2, 3, 4, 6, 8, 12, 16, 24, 32, 40\}$ (capped by the number of speakers), 200 random crowds per
+  $(N,n)$.
+\item \textbf{Observed horizon.} The point where success first falls below one half, interpolated linearly in
+  $\log N$. If success is already below one half at $N=2$, or never falls below it, the cell is \emph{censored} and
+  has no point value.
+\end{enumerate}
+
+A \textbf{cell} is one combination (representation, mechanism, $n$). The main score is the \textbf{mean absolute
+error} (MAE, in nats) between the predicted and observed $\log\Nc$ over the bracketed (uncensored) cells of the
+held-out speakers.
+
+\subsection{Baselines}
+\begin{itemize}
+\item \textbf{B0, constant:} predict the mean horizon of the development cells for every cell.
+\item \textbf{B1, rank law:} $\log\Nc = (k/2)\log\neff + c_1$, with $c_1$ fitted on development cells.
+\end{itemize}
+Where a rule must ``beat'' a baseline, the 95\,\% bootstrap interval of the difference in MAE (2{,}000 resamples
+of cells) must exclude zero.
+
+%=====================================================================================================================
+\section{Experiments and results}\label{sec:exp}
+
+\subsection{C1: does geometry predict where identification collapses?}
+
+\begin{plainbox}{C1 at a glance}
+\textbf{Hypothesis tested:} \ref{h:zero} (zero-constant horizon).\quad
+\textbf{Data:} LibriSpeech dev-clean (39 development speakers, 2{,}093 utterances) $\to$ test-clean (39 held-out
+speakers, 1{,}995 utterances).\quad
+\textbf{Pass rule (locked):} at least 6 bracketed cells; MAE($I$) below both baselines with intervals excluding 0;
+MAE($I$) $\le 0.50$ nats.
+\end{plainbox}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lccccc}
+\toprule
+ & Bracketed & MAE $I$ & MAE B0 & MAE B1 & 95\,\% CI, B0 $-$ $I$\\
+\midrule
+WavLM (primary) & 56 / 64 & 0.766 & 0.504 & 3.267 & $[-0.36, -0.15]$\\
+log-mel (secondary) & 8 / 64 & 1.065 & 0.479 & 0.988 & $[-0.80, -0.37]$\\
+\bottomrule
+\end{tabular}
+\caption{C1 results. \emph{Secondary:} $I + c$ with $c$ fitted on development cells gives MAE \textbf{0.134}
+($c = 0.82$, WavLM) and \textbf{0.113} ($c = 1.12$, log-mel). \emph{Descriptive:} correlation of $I$ with the
+observed horizon 0.963 (WavLM) and 0.979 (log-mel).}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.5\linewidth]{figures/c1_scatter.pdf}
+\caption{C1, WavLM, held-out speakers. Each point is one cell. The points lie on a straight line parallel to the
+zero-constant rule (red, dashed) but about 0.8 nats above it: the shape is right, the level is off.}
+\label{fig:c1}
+\end{figure}
+
+\begin{verdict}{failred}
+\textbf{Verdict: \FAIL.} The zero-constant rule $\log\Nc = I$ is beaten by the constant baseline (0.766 vs 0.504).\\
+\textbf{What it showed} (post hoc): development geometry predicts the \emph{shape} of the horizon almost exactly
+($r = 0.96$), but identification collapses at about $I + 0.8$ rather than at $I$. This led to
+Hypothesis~\ref{h:calib}, tested in C2 with $c$ fixed in advance.
+\end{verdict}
+
+\subsection{C2: does the calibrated horizon hold on new speakers?}
+
+\begin{plainbox}{C2 at a glance}
+\textbf{Hypothesis tested:} \ref{h:calib} (calibrated horizon), with $c = 0.8206$ fixed from C1.\quad
+\textbf{Data:} LibriSpeech dev-other (32 speakers) $\to$ test-other (32 held-out speakers): new speakers and harder
+recording conditions. (The preregistration first named VCTK; a dated amendment changed the data before any data
+were touched, because VCTK was not yet available.)\quad
+\textbf{Pass rule (locked):} at least 6 bracketed cells; MAE($I+c$) $\le 0.30$; below both baselines with
+intervals excluding 0.
+\end{plainbox}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lll}
+\toprule
+Condition & Required & Result (WavLM)\\
+\midrule
+Bracketed held-out cells & $\ge 6$ & 51 (13 censored)\\
+MAE($I + c$) & $\le 0.30$ & \textbf{0.242}\\
+vs B0 (constant) & lower, CI excludes 0 & 0.558; CI of the gap $[0.224, 0.411]$\\
+vs B1 (rank law) & lower, CI excludes 0 & 2.971; CI of the gap $[1.973, 3.676]$\\
+\midrule
+\multicolumn{3}{l}{\emph{Secondary:} $c$ refitted on the new development speakers: 0.801 (fixed value 0.821).}\\
+\multicolumn{3}{l}{\emph{Secondary:} log-mel \FAIL\ (only 6 bracketed cells; gap to B0 not significant).}\\
+\bottomrule
+\end{tabular}
+\caption{C2 results.}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.5\linewidth]{figures/c2_scatter.pdf}
+\caption{C2, WavLM, held-out speakers. The calibrated rule (green), fixed before the data, runs through the cloud
+of points.}
+\label{fig:c2}
+\end{figure}
+
+\begin{verdict}{passgreen}
+\textbf{Verdict: \PASS.} With $c$ fixed in advance, $\log\Nc = I + c$ predicts the horizon of new speakers in
+harder conditions with MAE 0.242 nats and beats both baselines. The constant is stable: refitted, it moves by only
+0.02.
+\end{verdict}
+
+\subsection{C3: can the constant be derived instead of fitted?}
+
+\begin{plainbox}{C3 at a glance}
+\textbf{Hypothesis tested:} \ref{h:derived} (derived horizon, zero fitted constants).\quad
+\textbf{Data:} the existing C1 and C2 held-out cells (WavLM), pooled. Their per-cell values had never been
+inspected, and the derivation has no free parameter.\quad
+\textbf{Pass rule (locked):} at least 20 cells; MAE(derived) $\le 0.30$; MAE(derived) $\le$ MAE(calibrated)
+$+\,0.05$; below B0 with interval excluding 0.
+\end{plainbox}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lccccc}
+\toprule
+Set & Cells & MAE derived & MAE $I + 0.82$ & MAE B0 & Correlation\\
+\midrule
+C1 + C2 pooled (primary) & 107 & \textbf{0.196} & 0.186 & 0.530 & 0.936\\
+C1 alone (test-clean) & 56 & 0.088 & 0.134 & 0.504 & 0.991\\
+C2 alone (test-other) & 51 & 0.315 & 0.242 & 0.558 & 0.955\\
+\bottomrule
+\end{tabular}
+\caption{C3 results. Mean derived constant 0.70--0.72; decomposition $-0.367 + 0.904 + 0.172$.}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.5\linewidth]{figures/c3_derived.pdf}
+\caption{C3. The derived horizon against the observed one. Clean speech (navy) sits on the diagonal; harder speech
+(orange) sits slightly above it: real attackers do a little better than the Gaussian model predicts.}
+\label{fig:c3}
+\end{figure}
+
+\begin{verdict}{passgreen}
+\textbf{Verdict: \PASS.} With zero fitted constants the derived horizon reaches MAE 0.196 nats (0.088 on clean
+speech, better than the calibrated rule). The offset $c$ is not a free constant: it follows from finite-crowd
+identification under the theory's own model.
+\end{verdict}
+
+\subsection{C4 and C4b: can a nonlinear anonymiser beat the floor?}
+
+\begin{plainbox}{C4 and C4b at a glance}
+\textbf{Hypothesis tested:} \ref{h:nonlin} (the floor holds for nonlinear anonymisers).\quad
+\textbf{Data:} the C1 and C2 features.\quad
+\textbf{Mechanisms.} In the class: $m(y) = (1-\tfrac\delta2)y + \tfrac\delta2\,\phi(y)$ with
+$\phi(y) = W_2\tanh(W_1y + b)$ and $\|W_1\|,\|W_2\| \le 1$, so $\|Dm\|\le1$ and $\|Dm - I\|\le\delta$ everywhere.
+NL-T is trained adversarially to hide speakers; NL-R has random weights. Out of class (control): an amplifying
+decoder that tries to cancel the speaker. C4b uses a stronger control (O2) trained on 251 extra speakers.\quad
+\textbf{Pass rules (locked):} P1, at most 5\,\% of in-class cells more than 0.30 nats below the floor; P2, the
+control must break the floor in at least half of its cells, otherwise the test cannot detect a violation and P1 is
+\UNINF.
+\end{plainbox}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{p{7.2cm}cc}
+\toprule
+Test & C4 (control O) & C4b (control O2)\\
+\midrule
+P1: in-class cells below floor $-$ 0.30 & 0 of 214 & 0 of 214\\
+P2: control cells below floor $-$ 0.30 (need at least half) & 1 of 37 & 6 of 38 (16\,\%)\\
+Control mean margin above the floor & $+0.18$ & $+0.04$\\
+\textbf{P1 as decided} & \UNINF & \UNINF\\
+\bottomrule
+\end{tabular}
+\caption{C4 and C4b results (WavLM). Constraint checks: largest $\|Dm\| = 0.982$, largest $\|Dm - I\|/\delta =
+0.99999$.}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/nonlinear_margins.pdf}
+\caption{Mean margin of the observed horizon above the floor. In-class mechanisms (navy) stay about 0.3 nats above
+it, trained or not. The controls (orange) come close to the floor but rarely cross the violation line.}
+\label{fig:c4}
+\end{figure}
+
+\begin{verdict}{greyish}
+\textbf{Verdict: \UNINF\ (twice).} In 428 in-class cell tests, no nonlinear anonymiser went below the floor, and
+adversarial training gave no gain. But the controls could not break the floor often enough to show that the test
+was sensitive, so, as preregistered, no PASS is claimed. The line was closed after C4b to avoid searching for a
+control that passes.
+\end{verdict}
+
+\subsection{VCTK: do both horizons transfer to a new corpus?}
+
+\begin{plainbox}{VCTK at a glance}
+\textbf{Hypotheses tested:} \ref{h:calib} (V-P1, calibrated, $c = 0.8206$ fixed from LibriSpeech) and
+\ref{h:derived} (V-P2, derived, zero constants).\quad
+\textbf{Data:} VCTK 0.92, microphone 1: 109 speakers with many accents, split 54 development / 55 held-out; no
+speaker used before.\quad
+\textbf{Pass rules (locked):} V-P1 as in C2. V-P2 as in C3.
+\end{plainbox}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lcc}
+\toprule
+ & WavLM (primary) & log-mel (secondary)\\
+\midrule
+\multicolumn{3}{l}{\textbf{V-P1, calibrated horizon} $I + c$, $c$ fixed from LibriSpeech}\\
+Bracketed cells & 62 & 21\\
+MAE & \textbf{0.089} & 0.211\\
+MAE B0 / B1 & 0.482 / 4.101 & 0.671 / 1.172\\
+$c$ refitted on VCTK development & 0.715 & 0.993\\
+Correlation & 0.985 & 0.994\\
+Verdict & \PASS & \PASS\\
+\midrule
+\multicolumn{3}{l}{\textbf{V-P2, derived horizon} (zero constants)}\\
+MAE derived ($\le 0.30$) & 0.162 \checkmark & 0.076 \checkmark\\
+MAE derived $\le$ MAE calibrated $+ 0.05$ & $0.162 > 0.139$ $\times$ & $0.076 \le 0.149$ \checkmark\\
+Beats B0, interval excludes 0 & \checkmark & \checkmark\\
+Correlation & 0.995 & 0.995\\
+Verdict & \FAIL\ (by 0.023 nats) & \PASS\\
+\bottomrule
+\end{tabular}
+\caption{VCTK results.}
+\end{table}
+
+\begin{verdict}{passgreen}
+\textbf{V-P1: \PASS.} A constant fixed on LibriSpeech predicts VCTK horizons with MAE 0.089 nats ($r = 0.985$),
+better than on LibriSpeech itself.
+\end{verdict}
+\begin{verdict}{failred}
+\textbf{V-P2: \FAIL\ (WavLM), by 0.023 nats} on the condition ``within 0.05 of the calibrated rule''. The derived
+horizon tracks the pattern almost perfectly ($r = 0.995$) but sits 0.15 nats too low. On log-mel it passed and beat
+the calibrated rule.
+\end{verdict}
+
+Descriptively, the nonlinear mechanisms of C4 were also run on VCTK: 0 of 138 in-class cells went below the floor.
+
+\subsection{VoxPopuli: a third corpus (running)}
+
+\begin{plainbox}{VoxPopuli at a glance}
+\textbf{Hypotheses tested:} \ref{h:calib} (X-P1) and \ref{h:derived} (X-P2), with rules identical to VCTK.\quad
+\textbf{Data:} VoxPopuli English (European Parliament speech, varied microphones and accents): 124 speakers with
+at least 28 clips of 3--20\,s, split about 62 / 62. No speaker used before.\quad
+\textbf{Status:} preregistered (MD5 \texttt{1c4eaab5\ldots}), cluster job queued.
+\end{plainbox}
+\begin{verdict}{accent}
+\textbf{Verdict: \PENDING.} Results will be added here when the job finishes.
+\end{verdict}
+
+\subsection{A1: does the horizon hold on real anonymised audio? (running)}
+
+\begin{plainbox}{A1 at a glance}
+\textbf{Hypothesis tested:} \ref{h:audio}, with the derived horizon as primary (A1-P1) and the calibrated horizon
+as secondary (A1-P2).\quad
+\textbf{Pipeline:} WavLM-Large layer~6 $\to$ a linear content-preserving mechanism $\to$ the kNN-VC HiFi-GAN
+vocoder $\to$ 16\,kHz audio $\to$ attacked by a pretrained ECAPA speaker-verification network. Intelligibility is
+measured by wav2vec2 word error rate.\quad
+\textbf{Mechanisms:} content projection (the theory's optimal map), $k \in \{16, 24\}$; speaker-direction removal,
+$q\in\{4,12,38\}$; each with noise $c' \in \{0, 1\}$; plus a vocoder-only control.\quad
+\textbf{Data:} LibriSpeech dev-clean $\to$ test-clean, exactly 28 utterances per speaker.\quad
+\textbf{Pass rule (locked):} at least 12 cells, MAE $\le 0.50$ nats and Pearson $r \ge 0.70$.\quad
+\textbf{Status:} preregistered (MD5 \texttt{c97dbfc3\ldots}); the pipeline passed a local test; cluster job queued.
+\end{plainbox}
+\begin{verdict}{accent}
+\textbf{Verdict: \PENDING.} This is the first test on audio rather than features, and the most important open item.
+\end{verdict}
+
+%=====================================================================================================================
+\section{Scoreboard}\label{sec:scoreboard}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/summary_mae.pdf}
+\caption{Every preregistered primary test on WavLM: error of the theory's rule (green = pass, red = fail) against the
+constant baseline (grey). The black tick is the locked error limit. The theory's rule beats the baseline in every
+test except C1's zero-constant rule.}
+\label{fig:summary}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\begin{tabularx}{\linewidth}{llXl}
+\toprule
+\textbf{Experiment} & \textbf{Hypothesis} & \textbf{Key number} & \textbf{Verdict}\\
+\midrule
+C1 & \ref{h:zero} zero-constant & MAE 0.766 vs baseline 0.504; $r = 0.96$ & \FAIL\\
+C2 & \ref{h:calib} calibrated & MAE 0.242 ($\le 0.30$), beats both baselines & \PASS\\
+C3 & \ref{h:derived} derived & MAE 0.196, zero constants & \PASS\\
+C4 & \ref{h:nonlin} nonlinear & 0 / 214 in-class violations; control too weak & \UNINF\\
+C4b & \ref{h:nonlin} nonlinear & 0 / 214 in-class violations; control 16\,\% & \UNINF\\
+VCTK V-P1 & \ref{h:calib} calibrated & MAE 0.089 on a new corpus & \PASS\\
+VCTK V-P2 & \ref{h:derived} derived & MAE 0.162; missed the margin by 0.023 & \FAIL\\
+VoxPopuli X-P1, X-P2 & \ref{h:calib}, \ref{h:derived} & running & \PENDING\\
+A1 & \ref{h:audio} audio & running & \PENDING\\
+\bottomrule
+\end{tabularx}
+\caption{All preregistered primary verdicts.}
+\label{tab:score}
+\end{table}
+
+%=====================================================================================================================
+\section{Discussion}
+
+\subsection{What the evidence says}
+\begin{itemize}
+\item \textbf{The shape of the horizon is predicted from geometry alone.} In every experiment the predicted and
+  observed horizons correlate at 0.93--0.995, using development speakers only.
+\item \textbf{The calibrated horizon transfers.} One constant fixed on LibriSpeech predicted new speakers, harder
+  speech and a new corpus, with errors of 0.09--0.24 nats.
+\item \textbf{The constant has an explanation.} It is the threshold term $\log\ln 2$, plus the fact that one
+  impostor wins less often than $e^{-I}$, plus the spread of that chance across recordings.
+\item \textbf{No in-class anonymiser beat the floor}, in 566 cell tests including adversarially trained nonlinear
+  ones. The controls did not show the test was sensitive, so this is support, not a pass.
+\end{itemize}
+
+\subsection{The systematic under-prediction}
+The derived horizon is always slightly too low: real attackers identify speakers in larger crowds than the Gaussian
+model predicts, by 0.07 nats on clean LibriSpeech, 0.15 on VCTK and 0.31 on LibriSpeech test-other. The gap depends
+on the corpus. The likely cause is that real speaker distributions are not Gaussian (heavier tails make some
+speakers easier to single out). A heavier-tailed identification model is the natural next step.
+
+\subsection{Limits}
+\begin{itemize}
+\item \textbf{The class.} Signal-domain anonymisers satisfy $\|Dm\|\le1$; re-synthesis systems arguably do not.
+  Without the condition the floor provably vanishes (Theorem~\ref{thm:gap}).
+\item \textbf{The horizon equation is derived, not machine-checked.} Fano's direction is proved; $c$ comes from the
+  Gaussian model.
+\item \textbf{Features, not audio}, in every finished experiment. A1 is the audio test.
+\item \textbf{Crowd sizes} are capped by the corpora (at most 32--55 held-out speakers, so $\log N \le 3.9$).
+\item \textbf{Cited facts} (estimation bound, Stein, Poincar\'e, Gaussian channel, Fano) are hypotheses in Lean,
+  not proved there.
+\end{itemize}
+
+%=====================================================================================================================
+\appendix
+\section{All 54 machine-checked theorems}\label{app:theorems}
+
+Lean~4 with Mathlib. No proof uses \texttt{sorry}; every theorem depends only on the standard axioms
+(\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}). The 54 were computed by Lean itself: every
+theorem reached from the 28 stated results through their proofs (\texttt{Lean Proofs/Dependencies.lean}); the
+``used by'' column was computed the same way (\texttt{Lean Proofs/Uses.lean}).
+
+\subsection*{Stated theorems (T1--T27; T9 has two parts)}
+\subsubsection*{The single-release floor}
+\noindent\begin{tabular}{lp{4.0cm}p{10.2cm}}
+\toprule
+\# & Lean name & Statement\\
+\midrule
+T1 & \lean{slope\_window} & $\|D\|\le1$, $\|Db-b\|\le\delta \Rightarrow \ell \le \langle Da, b\rangle \le h$\\
+T2 & \lean{chord\_window} & slopes in $[\ell,h] \Rightarrow \ell x^{2} \le x(f(x)-f(0))$ and $|f(x)-f(0)| \le h|x|$\\
+T3 & \lean{mechanism\_moments} & covariance with $S$ $\ge \ell\sigma^{2}$; output variance $\le h^{2}\sigma^{2}+\tau^{2}$\\
+T4 & \lean{lmmse\_value} & the best linear attacker has error $\sigma^{2} - C^{2}/V$\\
+T5 & \lean{sandwich\_lower} & leakage $\ge \tfrac12\log\bigl((\sigma^{2}h^{2}+\tau^{2})/(\sigma^{2}(h^{2}-\ell^{2})+\tau^{2})\bigr)$\\
+T6 & \lean{exact\_delta\_zero} & $\delta = 0$: floor $= G(\kappa)$, attained by a non-amplifying map\\
+T7 & \lean{exact\_regime} & $\delta>0$ and $2\tau^{2} \ge \sigma^{2}\ell(h-\ell)$: floor $= G(\ell)$\\
+T8 & \lean{exact\_all\_noise} & small $\delta$, $h(h^{2}-\ell^{2}) \le 4\ell^{3}$: floor $= G(\ell)$ at every noise level\\
+T9 & \lean{sum\_converse}, \lean{projection\_achiever} & subspaces, $\delta=0$: floor $=\sum_j G(\kappa_j)$, attained by projection onto $B$\\
+\bottomrule
+\end{tabular}
+
+\subsubsection*{Releases and the spectral information}
+\noindent\begin{tabular}{lp{4.0cm}p{10.2cm}}
+\toprule
+\# & Lean name & Statement\\
+\midrule
+T10 & \lean{avg\_noise} & $n$ uncorrelated noises with second moment $\le\tau^{2}$: their mean has $\le \tau^{2}/n$\\
+T11 & \lean{tau\_n\_sq} & $(\tau/\sqrt n)^{2} = \tau^{2}/n$\\
+T12 & \lean{gaussLeak\_releases} & $G$ with noise $\tau/\sqrt n$ equals $\tfrac12\log(1+n\sigma^{2}\kappa^{2}/\tau^{2})$\\
+T13 & \lean{floor\_n\_releases} & $\delta = 0$, $n$ releases: leakage $\ge \tfrac12\log(1+n\sigma^{2}\kappa^{2}/\tau^{2})$\\
+T14 & \lean{sandwich\_n\_releases} & any $\delta$: the sandwich bound holds with $\tau^{2}/n$\\
+T15 & \lean{exact\_regime\_n} & $\delta>0$, $2\tau^{2}/n \ge \sigma^{2}\ell(h-\ell)$: leakage $\ge \tfrac12\log(1+n\sigma^{2}\ell^{2}/\tau^{2})$\\
+T16 & \lean{achiever\_n} & the projection with fresh noise per release attains T13\\
+T17 & \lean{floor\_is\_law} & $\sum_j G(\kappa_j)$ with noise $\tau/\sqrt n$ $= I_n(\mathrm{coupling\ spectrum})$\\
+T18 & \lean{combined\_floor} & every content-preserving mechanism leaks $\ge I_n(\sigma^{2}\kappa_j^{2}/\tau^{2})$\\
+\bottomrule
+\end{tabular}
+
+\subsubsection*{Growth, identification and regimes}
+\noindent\begin{tabular}{lp{4.0cm}p{10.2cm}}
+\toprule
+\# & Lean name & Statement\\
+\midrule
+T19 & \lean{lawInfo\_mono\_n} & more releases never reduce $I_n$\\
+T20 & \lean{lawInfo\_mono\_lam} & larger eigenvalues never reduce $I_n$\\
+T21 & \lean{couplingSpectrum\_mono} & stronger coupling gives a larger spectrum\\
+T22 & \lean{lawInfo\_coupling\_nonneg} & $I_n$ of the coupling spectrum is $\ge 0$\\
+T23 & \lean{rank\_law\_bounds} & $\tfrac r2\log n + \tfrac12\sum\log\lambda_j \le I_n \le \tfrac r2\log n + \tfrac12\sum\log(1+\lambda_j)$\\
+T24 & \lean{transition} & Fano bound and $N \ge \exp((I+\log2)/\varepsilon) \Rightarrow$ success $\le \varepsilon$\\
+T25 & \lean{combined\_transition} & T24 for the optimal anonymiser with $I = I_n(\mathrm{coupling\ spectrum})$\\
+T26 & \lean{containment\_iff} & unrestricted linear maps: zero leakage with content kept $\iff B \not\subseteq P$\\
+T27 & \lean{regime\_gap} & $b\notin P$: some map removes $P$, yet every $\|M\|\le1$ with $Mb=b$ leaks $\ge|\langle a,b\rangle|$\\
+\bottomrule
+\end{tabular}
+
+\subsection*{Supporting lemmas (L1--L26)}
+\subsubsection*{Calculus and the floor algebra}
+\noindent\begin{tabular}{lp{3.3cm}p{8.2cm}p{2.5cm}}
+\toprule
+\# & Lean name & Statement & Used by\\
+\midrule
+L1 & \lean{hasDerivAt\_scalar} & the speaker read-out $s\mapsto\langle b, m(as+bu)\rangle$ has derivative $\langle Dm\,a, b\rangle$ & T3\\
+L2 & \lean{mvt\_at\_zero} & mean value theorem: $f(x)-f(0) = f'(\xi)\,x$ for some $\xi$ & T2, T3\\
+L3 & \lean{cov\_floor} & chord window $\Rightarrow \ell\,\E[S^{2}] \le \E[S(f(S)-f(0))]$ & T3\\
+L4 & \lean{moment\_ceiling} & chord window $\Rightarrow \E[(f(S)-f(0))^{2}] \le h^{2}\E[S^{2}]$ & T3\\
+L5 & \lean{estInfo\_ge} & $C^{2}/V \ge \sigma^{2}\rho$, $\rho<1 \Rightarrow$ estimation information $\ge -\tfrac12\log(1-\rho)$ & T5--T9, T13--T15, T18\\
+L6 & \lean{regime\_alg} & algebraic core of T7: if $2\tau^{2}\ge\sigma^{2}\ell(h-\ell)$ the worst slope is $\ell$ & T7, T8, T15\\
+L7 & \lean{sandwich\_collapse} & at $\delta=0$ ($h=\ell=\kappa$) the sandwich bound equals $G(\kappa)$ & T6, T9, T13, T18\\
+L8 & \lean{frontierF\_zero} & the leakage frontier at zero distortion: $F(0,c) = c$ & T6, T16\\
+\bottomrule
+\end{tabular}
+
+\subsubsection*{All noise levels and the coupling geometry}
+\noindent\begin{tabular}{lp{3.3cm}p{8.2cm}p{2.5cm}}
+\toprule
+\# & Lean name & Statement & Used by\\
+\midrule
+L9 & \lean{coverage} & small $\delta$: every noise level lies in one of the two exact regimes & T8\\
+L10 & \lean{high\_snr} & high signal-to-noise regime: floor $= G(\ell)$ when $h(h+\ell)\tau^{2}\le 2\ell^{4}\sigma^{2}$ & T8\\
+L11 & \lean{high\_snr\_alg} & algebraic core of L10 ($K=\sigma^{2}/\tau^{2}$) & T8\\
+L12 & \lean{adjoint\_near\_fixed} & $\|M\|\le1$, $\|Mb-b\|\le\delta \Rightarrow \|M^{\top}b-b\| \le \sqrt{2\delta}$ & T27\\
+L13 & \lean{coupling\_floor} & such $M$ keeps $\|Ma\| \ge |\langle a,b\rangle| - \|a\|\sqrt{2\delta}$ & T27\\
+L14 & \lean{projMech\_apply} & the scaled projection $x\mapsto c\langle b,x\rangle b$ & T6, T16\\
+L15 & \lean{projMech\_norm\_le} & it is non-expansive for $0\le c\le1$ & T6, T16\\
+L16 & \lean{projMech\_distortion} & its content distortion is $1-c$ & T6, T16\\
+L17 & \lean{projMech\_leakage} & its speaker leakage is $c\,|\langle a,b\rangle|$ & T6, T16\\
+\bottomrule
+\end{tabular}
+
+\subsubsection*{Attainment and releases}
+\noindent\begin{tabular}{lp{3.3cm}p{8.2cm}p{2.5cm}}
+\toprule
+\# & Lean name & Statement & Used by\\
+\midrule
+L18 & \lean{rankOne\_apply} & the rank-one map $x\mapsto\langle w,x\rangle b$ & T6, T16\\
+L19 & \lean{rankOne\_norm\_le} & it is non-expansive when $\|w\|\le1$ & T6, T16\\
+L20 & \lean{rankOne\_distortion} & its content distortion is $|\langle w,b\rangle-1|$ & T6, T16\\
+L21 & \lean{rankOne\_leakage} & its speaker leakage is $|\langle w,a\rangle|$ & T6, T16\\
+L22 & \lean{attained\_aux} & for $\langle a,b\rangle\ge0$ some admissible map leaks exactly $F(\delta,\langle a,b\rangle)$ & T6, T16\\
+L23 & \lean{exact\_attained} & the leakage frontier $F(\delta,|\langle a,b\rangle|)$ is attained by an admissible linear map & T6, T16\\
+L24 & \lean{mi\_attained} & the information frontier is attained: $I^{*}(\delta) = \tfrac12\log(1+\sigma^{2}F(\delta,\kappa)^{2}/\tau^{2})$ & T6, T16\\
+L25 & \lean{sqrt\_n\_pos} & $\sqrt n > 0$ for $n\ge1$ & T13--T15, T18\\
+L26 & \lean{tau\_n\_pos} & the per-release noise $\tau/\sqrt n$ is positive & T13--T15, T18\\
+\bottomrule
+\end{tabular}
+
+\section{Reproducibility}
+
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+\textbf{Item} & \textbf{Where}\\
+\midrule
+Lean proofs & \texttt{Lean Proofs/} (rebuild and audit: \texttt{build.ps1})\\
+Theorem list & \texttt{Lean Proofs/dependencies.txt}\\
+Preregistrations & \texttt{docs/PREREGISTRATION\_*.md}; MD5: C1 \texttt{80bb0df4}, C2 \texttt{4f61882a},
+C3 \texttt{5ed6eee1}, C4 \texttt{6e7b13f7}, C4b \texttt{968c3df1}, VCTK \texttt{e48f941f}, VoxPopuli
+\texttt{1c4eaab5}, A1 \texttt{c97dbfc3}\\
+Results & \texttt{docs/RESULTS\_*.md} and \texttt{results/}\\
+Code & \texttt{experiments/} (\texttt{run.py}, \texttt{ct/*.py}); cluster jobs in \texttt{cluster/}\\
+Figures & \texttt{report/make\_figures.py}\\
+\bottomrule
+\end{tabularx}
+
+\end{document}
