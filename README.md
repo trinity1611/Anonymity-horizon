@@ -42,7 +42,8 @@ experiments, results, verdicts).
 | C4, C4b | nonlinear in-class anonymisers stay above the floor | UNINFORMATIVE ×2 (0 / 428 violations; control too weak) |
 | VCTK V-P1 | calibrated horizon on a new corpus | PASS (MAE 0.089) |
 | VCTK V-P2 | derived horizon on a new corpus | FAIL by 0.023 nats (MAE 0.162, r = 0.995) |
-| VoxPopuli X-P1, X-P2 | both horizons on a third corpus | running |
+| VoxPopuli X-P1 | calibrated horizon on a third corpus | PASS (MAE 0.147) |
+| VoxPopuli X-P2 | derived horizon on a third corpus | PASS (MAE 0.139, r = 0.993) |
 | A1 | the horizon on real anonymised audio (kNN-VC vocoder, ECAPA attacker) | running |
 
 ## Rebuilding

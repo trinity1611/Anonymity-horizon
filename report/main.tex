@@ -71,10 +71,10 @@ recording, the floor becomes the spectral information $I_n = \tfrac12\sum_j\log(
 information fixes the \emph{anonymity horizon}: the crowd size $\Nc$ beyond which identification fails, through
 the horizon equation $\log\Nc = I + c$. Results (1) and (2) and the algebra of (3) are proved in Lean~4 (54
 machine-checked theorems, no gaps). The constant $c$ is derived from a Gaussian identification model.
-Every empirical claim was tested under a preregistration written before the data were touched. On LibriSpeech and
-VCTK the calibrated horizon predicts held-out transitions with errors of 0.09--0.24 nats and correlations above
-0.95; the zero-constant derived horizon passed one of its two tests and failed the other by 0.023 nats. Two
-further tests, on a third corpus (VoxPopuli) and on real anonymised audio, are running.
+Every empirical claim was tested under a preregistration written before the data were touched. On three corpora
+(LibriSpeech, VCTK, VoxPopuli) the calibrated horizon predicts held-out transitions with errors of 0.09--0.24 nats
+and correlations above 0.95; the zero-constant derived horizon passed two of its three tests (errors 0.14--0.20
+nats) and failed the third by 0.023 nats. A test on real anonymised audio is running.
 \end{abstract}
 
 \begin{plainbox}{How to read this document}
@@ -527,8 +527,8 @@ speaker-verification network.
 \textbf{Hypothesis} & \textbf{Tested by} & \textbf{Outcome}\\
 \midrule
 \ref{h:zero} zero-constant horizon & C1 (primary) & \FAIL\\
-\ref{h:calib} calibrated horizon & C2 (new speakers), VCTK V-P1 (new corpus), VoxPopuli X-P1 & \PASS, \PASS, \PENDING\\
-\ref{h:derived} derived horizon & C3, VCTK V-P2, VoxPopuli X-P2 & \PASS, \FAIL\ (by 0.023), \PENDING\\
+\ref{h:calib} calibrated horizon & C2 (new speakers), VCTK V-P1 (new corpus), VoxPopuli X-P1 & \PASS, \PASS, \PASS\\
+\ref{h:derived} derived horizon & C3, VCTK V-P2, VoxPopuli X-P2 & \PASS, \FAIL\ (by 0.023), \PASS\\
 \ref{h:nonlin} nonlinear anonymisers & C4, C4b & \UNINF, \UNINF\\
 \ref{h:audio} audio & A1 (derived rule primary, calibrated secondary) & \PENDING\\
 \bottomrule
@@ -803,17 +803,52 @@ the calibrated rule.
 
 Descriptively, the nonlinear mechanisms of C4 were also run on VCTK: 0 of 138 in-class cells went below the floor.
 
-\subsection{VoxPopuli: a third corpus (running)}
+\subsection{VoxPopuli: a third corpus}
 
 \begin{plainbox}{VoxPopuli at a glance}
 \textbf{Hypotheses tested:} \ref{h:calib} (X-P1) and \ref{h:derived} (X-P2), with rules identical to VCTK.\quad
 \textbf{Data:} VoxPopuli English (European Parliament speech, varied microphones and accents): 124 speakers with
-at least 28 clips of 3--20\,s, split about 62 / 62. No speaker used before.\quad
-\textbf{Status:} preregistered (MD5 \texttt{1c4eaab5\ldots}), cluster job queued.
+at least 28 clips of 3--20\,s, split by the preregistered seed into development and evaluation halves. No speaker used before.\quad
+\textbf{Pass rules (locked):} X-P1 as in C2, X-P2 as in C3, exactly as for VCTK.
 \end{plainbox}
-\begin{verdict}{accent}
-\textbf{Verdict: \PENDING.} Results will be added here when the job finishes.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lcc}
+\toprule
+ & WavLM (primary) & log-mel (secondary)\\
+\midrule
+\multicolumn{3}{l}{\textbf{X-P1, calibrated horizon} $I + c$, $c$ fixed from LibriSpeech}\\
+Bracketed cells & 56 & 25\\
+MAE & \textbf{0.147} & 0.228\\
+MAE B0 / B1 & 0.555 / 3.235 & 0.650 / 1.563\\
+$c$ refitted on VoxPopuli development & 0.784 & 0.952\\
+Correlation & 0.961 & 0.954\\
+Verdict & \PASS & \PASS\\
+\midrule
+\multicolumn{3}{l}{\textbf{X-P2, derived horizon} (zero constants)}\\
+MAE derived ($\le 0.30$) & 0.139 \checkmark & 0.404 $\times$\\
+MAE derived $\le$ MAE calibrated $+ 0.05$ & $0.139 \le 0.197$ \checkmark & $0.404 \le 0.518$ \checkmark\\
+Beats B0, interval excludes 0 & \checkmark & \checkmark\\
+Correlation & 0.993 & 0.981\\
+Verdict & \PASS & \FAIL\\
+\bottomrule
+\end{tabular}
+\caption{VoxPopuli results (job 47792). Offset decomposition (WavLM): $-0.367 + 0.913 + 0.160$.}
+\end{table}
+
+\begin{verdict}{passgreen}
+\textbf{X-P1: \PASS.} A constant fixed on LibriSpeech predicts the horizons of a third corpus with MAE 0.147 nats and
+almost no bias (mean error $+0.02$).
 \end{verdict}
+\begin{verdict}{passgreen}
+\textbf{X-P2: \PASS.} With zero fitted constants the derived horizon reaches MAE 0.139 nats ($r = 0.993$), slightly
+better than the calibrated rule. It still sits a little low (derived $c = 0.71$, observed $0.84$). On log-mel
+(secondary) it failed the 0.30 limit.
+\end{verdict}
+
+Descriptively, 0 of 114 in-class nonlinear cells went below the floor. Here the old control did break the floor in
+5 of 20 cells, the first sign on real features that the test can detect an out-of-class violation.
 
 \subsection{A1: does the horizon hold on real anonymised audio? (running)}
 
@@ -858,7 +893,8 @@ C4 & \ref{h:nonlin} nonlinear & 0 / 214 in-class violations; control too weak & 
 C4b & \ref{h:nonlin} nonlinear & 0 / 214 in-class violations; control 16\,\% & \UNINF\\
 VCTK V-P1 & \ref{h:calib} calibrated & MAE 0.089 on a new corpus & \PASS\\
 VCTK V-P2 & \ref{h:derived} derived & MAE 0.162; missed the margin by 0.023 & \FAIL\\
-VoxPopuli X-P1, X-P2 & \ref{h:calib}, \ref{h:derived} & running & \PENDING\\
+VoxPopuli X-P1 & \ref{h:calib} calibrated & MAE 0.147 on a third corpus & \PASS\\
+VoxPopuli X-P2 & \ref{h:derived} derived & MAE 0.139, zero constants & \PASS\\
 A1 & \ref{h:audio} audio & running & \PENDING\\
 \bottomrule
 \end{tabularx}
@@ -874,16 +910,16 @@ A1 & \ref{h:audio} audio & running & \PENDING\\
 \item \textbf{The shape of the horizon is predicted from geometry alone.} In every experiment the predicted and
   observed horizons correlate at 0.93--0.995, using development speakers only.
 \item \textbf{The calibrated horizon transfers.} One constant fixed on LibriSpeech predicted new speakers, harder
-  speech and a new corpus, with errors of 0.09--0.24 nats.
+  speech and two new corpora, with errors of 0.09--0.24 nats.
 \item \textbf{The constant has an explanation.} It is the threshold term $\log\ln 2$, plus the fact that one
   impostor wins less often than $e^{-I}$, plus the spread of that chance across recordings.
-\item \textbf{No in-class anonymiser beat the floor}, in 566 cell tests including adversarially trained nonlinear
+\item \textbf{No in-class anonymiser beat the floor}, in 680 cell tests including adversarially trained nonlinear
   ones. The controls did not show the test was sensitive, so this is support, not a pass.
 \end{itemize}
 
 \subsection{The systematic under-prediction}
 The derived horizon is always slightly too low: real attackers identify speakers in larger crowds than the Gaussian
-model predicts, by 0.07 nats on clean LibriSpeech, 0.15 on VCTK and 0.31 on LibriSpeech test-other. The gap depends
+model predicts, by 0.07 nats on clean LibriSpeech, 0.14 on VoxPopuli, 0.15 on VCTK and 0.31 on LibriSpeech test-other. The gap depends
 on the corpus. The likely cause is that real speaker distributions are not Gaussian (heavier tails make some
 speakers easier to single out). A heavier-tailed identification model is the natural next step.
 
@@ -894,7 +930,7 @@ speakers easier to single out). A heavier-tailed identification model is the nat
 \item \textbf{The horizon equation is derived, not machine-checked.} Fano's direction is proved; $c$ comes from the
   Gaussian model.
 \item \textbf{Features, not audio}, in every finished experiment. A1 is the audio test.
-\item \textbf{Crowd sizes} are capped by the corpora (at most 32--55 held-out speakers, so $\log N \le 3.9$).
+\item \textbf{Crowd sizes} are capped by the corpora (at most 32--62 held-out speakers, so $\log N \le 3.9$).
 \item \textbf{Cited facts} (estimation bound, Stein, Poincar\'e, Gaussian channel, Fano) are hypotheses in Lean,
   not proved there.
 \end{itemize}

@@ -112,8 +112,10 @@ def summary_plot():
          ("C2 primary\nI + c, c fixed", 0.242, 0.558, 0.30, True),
          ("C3 primary\nderived", 0.196, 0.530, 0.30, True),
          ("VCTK V-P1\nI + c, c fixed", 0.089, 0.482, 0.30, True),
-         ("VCTK V-P2\nderived", 0.162, 0.482, 0.30, False)]
-    fig, ax = plt.subplots(figsize=(8.6, 3.6))
+         ("VCTK V-P2\nderived", 0.162, 0.482, 0.30, False),
+         ("VoxPopuli X-P1\nI + c, c fixed", 0.147, 0.555, 0.30, True),
+         ("VoxPopuli X-P2\nderived", 0.139, 0.555, 0.30, True)]
+    fig, ax = plt.subplots(figsize=(9.6, 3.6))
     xs = np.arange(len(T))
     ax.bar(xs - 0.18, [t[1] for t in T], 0.36, color=[GREEN if t[4] else RED for t in T], label="the theory's rule")
     ax.bar(xs + 0.18, [t[2] for t in T], 0.36, color=GREY, label="constant baseline B0")
